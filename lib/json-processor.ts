@@ -1152,8 +1152,8 @@ async function processSegmentTypeAsync(
           cagr = data.CAGR
         }
       } else {
-        // Calculate CAGR from base year (2023) to forecast year
-        const cagrStartYear = allYears[0] + 4 // Base year = 2023 for 2019-2031 data
+        // Calculate CAGR from base year (2026) to forecast year (2033)
+        const cagrStartYear = allYears[0] + 5 // Base year = 2026 for 2021-2033 data
         const cagrEndYear = allYears[allYears.length - 1]
         const startVal = timeSeries[cagrStartYear] || 0
         const endVal = timeSeries[cagrEndYear] || 0
@@ -1352,12 +1352,20 @@ export async function processJsonDataAsync(
 
     // Remove geographies from the list if they have no value/volume data
     // But keep them if they are regions or countries (which get data from "By Region" processing)
+    // Always keep "Global" - we will synthesize Global data by summing regional data if needed
     const filteredGeographies = geographies.filter(g => {
+      // Always keep Global - we'll generate aggregated data for it
+      if (g === 'Global') return true
       // Always keep regions and countries (they have data under parent geographies)
       if (regionGeographies.includes(g) || allCountries.includes(g)) return true
-      // For top-level geographies (like "Global"), only keep if they have actual data
+      // For other top-level geographies, only keep if they have actual data
       return geographiesWithData.has(g)
     })
+
+    // Ensure "Global" is in the list even if not in any data source
+    if (!filteredGeographies.includes('Global')) {
+      filteredGeographies.unshift('Global')
+    }
 
     // Build geography dimension with full hierarchy
     const geographyDimension: GeographyDimension = {
@@ -1455,13 +1463,102 @@ export async function processJsonDataAsync(
       }
     }
     
+    // Generate "Global" records by summing all top-level regional data
+    // This allows users to select "Global" in geography filter to see worldwide totals
+    const topLevelGeos = Object.keys(valueData || {}).filter(g => g !== 'Global')
+
+    const synthesizeGlobalRecords = (records: DataRecord[]) => {
+      // Group records by a composite key (segment_type + segment + aggregation_level + is_aggregated + hierarchy)
+      // Only sum records from top-level geographies (regions) to avoid double-counting
+      const groupMap = new Map<string, DataRecord[]>()
+
+      for (const record of records) {
+        // Skip records that are already Global or from "By Region" segment types
+        if (record.geography === 'Global') continue
+        if (record.segment_type === 'By Region' || record.segment_type === 'By State' || record.segment_type === 'By Country') continue
+        // Only include top-level geographies (not countries derived from By Region)
+        if (!topLevelGeos.includes(record.geography)) continue
+
+        const key = `${record.segment_type}|${record.segment}|${record.aggregation_level}|${record.is_aggregated}|${record.segment_hierarchy.level_1}|${record.segment_hierarchy.level_2}|${record.segment_hierarchy.level_3}|${record.segment_hierarchy.level_4}|${record.segment_hierarchy.level_5}`
+
+        if (!groupMap.has(key)) {
+          groupMap.set(key, [])
+        }
+        groupMap.get(key)!.push(record)
+      }
+
+      const globalRecords: DataRecord[] = []
+      for (const [, group] of groupMap) {
+        if (group.length === 0) continue
+
+        const template = group[0]
+        const timeSeries: Record<number, number> = {}
+
+        // Sum time series across all geographies
+        for (const year of allYears) {
+          timeSeries[year] = group.reduce((sum, r) => sum + (r.time_series[year] || 0), 0)
+        }
+
+        // Calculate CAGR for Global from summed data
+        let cagr = 0
+        const cagrStartYear = allYears[0] + 5
+        const cagrEndYear = allYears[allYears.length - 1]
+        const startVal = timeSeries[cagrStartYear] || 0
+        const endVal = timeSeries[cagrEndYear] || 0
+        const numYears = cagrEndYear - cagrStartYear
+        if (startVal > 0 && endVal > 0 && numYears > 0) {
+          cagr = (Math.pow(endVal / startVal, 1 / numYears) - 1) * 100
+        }
+
+        globalRecords.push({
+          geography: 'Global',
+          geography_level: 'global',
+          parent_geography: null,
+          segment_type: template.segment_type,
+          segment: template.segment,
+          segment_level: template.segment_level,
+          segment_hierarchy: { ...template.segment_hierarchy },
+          time_series: timeSeries,
+          cagr,
+          market_share: 0,
+          is_aggregated: template.is_aggregated,
+          aggregation_level: template.aggregation_level
+        })
+      }
+
+      return globalRecords
+    }
+
+    // Only synthesize Global if Global doesn't already have data in value/volume files
+    if (!geographiesWithData.has('Global')) {
+      console.log('Synthesizing Global records by summing regional data...')
+      const globalValueRecords = synthesizeGlobalRecords(valueRecords)
+      valueRecords.push(...globalValueRecords)
+      console.log(`Added ${globalValueRecords.length} Global value records`)
+
+      if (volumeRecords.length > 0) {
+        const globalVolumeRecords = synthesizeGlobalRecords(volumeRecords)
+        volumeRecords.push(...globalVolumeRecords)
+        console.log(`Added ${globalVolumeRecords.length} Global volume records`)
+      }
+    }
+
     // Calculate market share for each record
     const calculateMarketShare = (records: DataRecord[], year: number) => {
-      const yearTotal = records.reduce((sum, r) => sum + (r.time_series[year] || 0), 0)
-      records.forEach(record => {
-        const value = record.time_series[year] || 0
-        record.market_share = yearTotal > 0 ? (value / yearTotal) * 100 : 0
-      })
+      // Group records by geography + segment_type, then calculate share within each group
+      const groups = new Map<string, DataRecord[]>()
+      for (const record of records) {
+        const key = `${record.geography}|${record.segment_type}`
+        if (!groups.has(key)) groups.set(key, [])
+        groups.get(key)!.push(record)
+      }
+      for (const [, groupRecords] of groups) {
+        const groupTotal = groupRecords.reduce((sum, r) => sum + (r.time_series[year] || 0), 0)
+        groupRecords.forEach(record => {
+          const value = record.time_series[year] || 0
+          record.market_share = groupTotal > 0 ? (value / groupTotal) * 100 : 0
+        })
+      }
     }
     
     // Calculate market share for base year
@@ -1472,9 +1569,9 @@ export async function processJsonDataAsync(
     
     // Build metadata
     const metadata: Metadata = {
-      market_name: 'Normothermic Machine Perfusion Market',
+      market_name: 'Global Circular Economy Market',
       market_type: 'Market Analysis',
-      industry: 'Healthcare & Pharmaceuticals',
+      industry: 'Circular Economy',
       years: allYears,
       start_year: startYear,
       base_year: baseYear,
@@ -1482,8 +1579,8 @@ export async function processJsonDataAsync(
       historical_years: allYears.filter(y => y <= historicalEndYear),
       forecast_years: allYears.filter(y => y > historicalEndYear),
       currency: 'USD',
-      value_unit: 'Million',
-      volume_unit: 'Million Units',
+      value_unit: 'Billion',
+      volume_unit: 'Units',
       has_value: valueRecords.length > 0,
       has_volume: volumeRecords.length > 0,
     }

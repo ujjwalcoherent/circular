@@ -1,6 +1,28 @@
 import type { DataRecord, FilterState, ChartDataPoint, HeatmapCell, ComparisonTableRow } from './types'
 
 /**
+ * Find the default (shallowest) aggregation level for a given segment type.
+ * Prefers level 2, but falls back to the minimum available level if no level 2 records exist.
+ */
+export function getDefaultAggregationLevel(data: DataRecord[], segmentType: string): number {
+  let hasLevel2 = false
+  let minLevel = Infinity
+  for (const r of data) {
+    if (r.segment_type === segmentType && r.aggregation_level != null) {
+      if (r.aggregation_level === 2) {
+        hasLevel2 = true
+        break
+      }
+      if (r.aggregation_level < minLevel) {
+        minLevel = r.aggregation_level
+      }
+    }
+  }
+  if (hasLevel2) return 2
+  return minLevel === Infinity ? 2 : minLevel
+}
+
+/**
  * Calculate proportional distribution shares for geographies based on "By Region" data.
  * When Global-level data needs to be distributed across selected geographies,
  * this uses actual regional market data instead of even distribution.
@@ -186,11 +208,11 @@ export function filterData(
       effectiveAggregationLevel = null
       console.log('🔍 filterData: Regional segment type', filters.segmentType, ', allowing all aggregation levels')
     } else {
-      // NO SEGMENTS SELECTED FOR THIS SEGMENT TYPE: Default to showing Level 1 segments only (aggregation_level 2)
-      // This ensures we don't show sub-segments when no specific segments are chosen for this type
-      // For example: Show Oral, Parenteral, Topical, etc. but NOT Intravenous, Intramuscular, etc.
-      effectiveAggregationLevel = 2
-      console.log('🔍 filterData: No segments selected for segment type', filters.segmentType, ', defaulting to aggregation_level 2 (Level 1 segments)')
+      // NO SEGMENTS SELECTED FOR THIS SEGMENT TYPE: Default to showing the shallowest level with data
+      // First try Level 2 (typical parent segments). If no records exist at level 2 for this segment type,
+      // find the minimum level that has records (handles deeper nesting like level 3 leaf-only data)
+      effectiveAggregationLevel = getDefaultAggregationLevel(data, filters.segmentType)
+      console.log('🔍 filterData: No segments selected for segment type', filters.segmentType, ', using aggregation_level', effectiveAggregationLevel)
     }
   }
   
@@ -229,6 +251,27 @@ export function filterData(
     }
   }
 
+  // Pre-compute which selected segments have aggregated (parent) records in the data
+  // This is needed to decide whether leaf children should be excluded (to avoid double-counting)
+  // If a selected parent segment has NO aggregated record, we must keep leaf children
+  const selectedSegmentsWithAggregatedRecords = new Set<string>()
+  {
+    const advSegs = filters.advancedSegments || []
+    const selSegs = advSegs.length > 0
+      ? advSegs.filter((s: any) => s.type === filters.segmentType).map((s: any) => s.segment)
+      : (filters.segments || [])
+    for (const seg of selSegs) {
+      const hasAgg = data.some(r =>
+        r.is_aggregated === true &&
+        r.segment === seg &&
+        r.segment_type === filters.segmentType
+      )
+      if (hasAgg) {
+        selectedSegmentsWithAggregatedRecords.add(seg)
+      }
+    }
+  }
+
   const filtered = data.filter((record) => {
     // 1. Geography filter - enhanced to handle parent-child relationships
     // In geography mode, when a parent geography is selected (e.g., "North America"),
@@ -259,7 +302,8 @@ export function filterData(
         'Europe': ['U.K.', 'Germany', 'Italy', 'France', 'Spain', 'Russia', 'Rest of Europe'],
         'Asia Pacific': ['China', 'India', 'Japan', 'South Korea', 'ASEAN', 'Australia', 'Rest of Asia Pacific'],
         'Latin America': ['Brazil', 'Argentina', 'Mexico', 'Rest of Latin America'],
-        'Middle East & Africa': ['GCC', 'South Africa', 'Rest of Middle East & Africa']
+        'Middle East': ['GCC', 'Israel', 'Rest of Middle East'],
+        'Africa': ['North Africa', 'Central Africa', 'South Africa']
       }
 
       // If a region is selected and this record is a country in that region, include it
@@ -405,10 +449,15 @@ export function filterData(
             )
 
             if (parentIsSelected && !isExplicitlySelectedSegment) {
-              // Parent aggregated record is already included - exclude this leaf child
-              // BUT if this leaf IS the explicitly selected segment (flat segment with no children),
-              // include it because there's no separate aggregated parent record for flat segments
-              return false
+              // Only exclude leaf children if the parent actually has an aggregated record
+              // If the parent has no aggregated record (no year data at parent level),
+              // we must keep leaf children so they can be summed in the chart
+              const parentSegment = selectedLevel1Segments.find(seg => hierarchy.level_1 === seg)
+              if (parentSegment && selectedSegmentsWithAggregatedRecords.has(parentSegment)) {
+                // Parent aggregated record exists - exclude leaf to avoid double-counting
+                return false
+              }
+              // No aggregated parent record - keep leaf children for summing
             }
 
             // For other cases, check if this leaf belongs to any selected segment
@@ -727,8 +776,8 @@ export function prepareGroupedBarData(
     const hasSegmentsForCurrentType = segmentsFromSameType.length > 0
 
     if (!hasSegmentsForCurrentType) {
-      // No segments selected for this segment type - default to Level 2 (show parent segments)
-      effectiveAggregationLevel = 2
+      // No segments selected - find the shallowest level with data for this segment type
+      effectiveAggregationLevel = getDefaultAggregationLevel(records, filters.segmentType)
     } else {
       // User selected specific segments - don't force Level 2 aggregation
       // This allows showing sub-segments when a parent is selected
@@ -785,11 +834,13 @@ export function prepareGroupedBarData(
       return dataPoint
     }
 
-    // Special case: Level 2 aggregation - aggregate by Level 1 segment (e.g., Parenteral, Oral)
-    // This ensures we show parent segments, not sub-segments
+    // Special case: Default aggregation - aggregate by Level 1 segment (e.g., Reduce, Reuse, Recycling)
+    // This ensures we show parent segments, not sub-segments when no segments are explicitly selected
+    // Works for both level 2 records AND level 3 leaf records that need grouping by parent
     // BUT: Skip this when user has explicitly selected segments - show sub-segments individually
     // ALSO: Skip this in geography-mode - we want to aggregate by geography, not segment
-    if (isLevel2 && !hasUserSelectedSegments && viewMode === 'segment-mode') {
+    const needsParentGrouping = !hasUserSelectedSegments && viewMode === 'segment-mode' && (isLevel2 || effectiveAggregationLevel !== null)
+    if (needsParentGrouping) {
       const aggregatedData: Record<string, number> = {}
 
       // Build a child-to-parent mapping from all records
@@ -973,7 +1024,8 @@ export function prepareGroupedBarData(
           'Europe': ['U.K.', 'Germany', 'Italy', 'France', 'Spain', 'Russia', 'Rest of Europe'],
           'Asia Pacific': ['China', 'India', 'Japan', 'South Korea', 'ASEAN', 'Australia', 'Rest of Asia Pacific'],
           'Latin America': ['Brazil', 'Argentina', 'Mexico', 'Rest of Latin America'],
-          'Middle East & Africa': ['GCC', 'South Africa', 'Rest of Middle East & Africa']
+          'Middle East': ['GCC', 'Israel', 'Rest of Middle East'],
+          'Africa': ['North Africa', 'Central Africa', 'South Africa']
         }
 
         records.forEach(record => {
@@ -1075,7 +1127,8 @@ export function prepareGroupedBarData(
             'Europe': ['U.K.', 'Germany', 'Italy', 'France', 'Spain', 'Russia', 'Rest of Europe'],
             'Asia Pacific': ['China', 'India', 'Japan', 'South Korea', 'ASEAN', 'Australia', 'Rest of Asia Pacific'],
             'Latin America': ['Brazil', 'Argentina', 'Mexico', 'Rest of Latin America'],
-            'Middle East & Africa': ['GCC', 'South Africa', 'Rest of Middle East & Africa']
+            'Middle East': ['GCC', 'Israel', 'Rest of Middle East'],
+          'Africa': ['North Africa', 'Central Africa', 'South Africa']
           }
 
           // Check if this record's geography should be aggregated under a parent
@@ -1161,8 +1214,8 @@ export function prepareLineChartData(
     const hasSegmentsForCurrentType = segmentsFromSameType.length > 0
 
     if (!hasSegmentsForCurrentType) {
-      // No segments selected for this segment type - default to Level 2 (show parent segments)
-      effectiveAggregationLevel = 2
+      // No segments selected - find the shallowest level with data for this segment type
+      effectiveAggregationLevel = getDefaultAggregationLevel(records, filters.segmentType)
     } else {
       // User selected specific segments - don't force Level 2 aggregation
       // This allows showing sub-segments when a parent is selected
@@ -1278,7 +1331,8 @@ export function prepareLineChartData(
           'Europe': ['U.K.', 'Germany', 'Italy', 'France', 'Spain', 'Russia', 'Rest of Europe'],
           'Asia Pacific': ['China', 'India', 'Japan', 'South Korea', 'ASEAN', 'Australia', 'Rest of Asia Pacific'],
           'Latin America': ['Brazil', 'Argentina', 'Mexico', 'Rest of Latin America'],
-          'Middle East & Africa': ['GCC', 'South Africa', 'Rest of Middle East & Africa']
+          'Middle East': ['GCC', 'Israel', 'Rest of Middle East'],
+          'Africa': ['North Africa', 'Central Africa', 'South Africa']
         }
 
         let mappedGeo = record.geography
@@ -1384,7 +1438,7 @@ export function prepareTableData(
     const hasSegmentsForCurrentType = segmentsFromSameType.length > 0
 
     if (!hasSegmentsForCurrentType) {
-      effectiveAggregationLevel = 2
+      effectiveAggregationLevel = getDefaultAggregationLevel(records, filters.segmentType)
     } else {
       // User selected specific segments - don't force Level 2 aggregation
       effectiveAggregationLevel = null
@@ -1580,7 +1634,7 @@ export function prepareWaterfallData(
     const hasSegmentsForCurrentType = segmentsFromSameType.length > 0
 
     if (!hasSegmentsForCurrentType) {
-      effectiveAggregationLevel = 2
+      effectiveAggregationLevel = getDefaultAggregationLevel(records, filters.segmentType)
     } else {
       // User selected specific segments - don't force Level 2 aggregation
       effectiveAggregationLevel = null
@@ -1814,7 +1868,8 @@ export function prepareIntelligentMultiLevelData(
     'Europe': ['U.K.', 'Germany', 'Italy', 'France', 'Spain', 'Russia', 'Rest of Europe'],
     'Asia Pacific': ['China', 'India', 'Japan', 'South Korea', 'ASEAN', 'Australia', 'Rest of Asia Pacific'],
     'Latin America': ['Brazil', 'Argentina', 'Mexico', 'Rest of Latin America'],
-    'Middle East & Africa': ['GCC', 'South Africa', 'Rest of Middle East & Africa']
+    'Middle East': ['GCC', 'Israel', 'Rest of Middle East'],
+    'Africa': ['North Africa', 'Central Africa', 'South Africa']
   }
 
   // Check if we need Global-to-geography mapping (for any non-Global geography selection)
@@ -1874,29 +1929,24 @@ export function prepareIntelligentMultiLevelData(
         }
       }
     } else if (viewMode === 'segment-mode') {
-      // When Level 1 segments are explicitly selected, group by the selected segment
-      // This ensures each selected Level 1 segment appears as a separate series
+      // In segment mode, show individual sub-segments when a parent is selected
       if (hasExplicitLevel1Selection) {
-        // Check if this record matches one of the selected segments
+        // Check if this record belongs to one of the selected segments
         const matchedSegment = selectedLevel1Segments.find((seg: string) => {
-          // Direct match
           if (record.segment === seg) return true
-          // Hierarchy match - if this is a child record of a selected segment
           const hierarchy = record.segment_hierarchy
           return hierarchy.level_1 === seg || hierarchy.level_2 === seg
         })
 
         if (matchedSegment) {
-          // If this is an aggregated record for a selected segment, use that segment as key
+          // If this is an aggregated parent record, skip it - we want sub-segments
           if (record.is_aggregated && selectedLevel1Segments.includes(record.segment)) {
-            key = record.segment
-          } else {
-            // For child records, group under their parent (the selected segment)
-            key = matchedSegment
+            return // Skip aggregated parent - show children instead
           }
+          // Use individual sub-segment name as key (e.g., "Energy Efficiency Solutions")
+          key = record.segment
         } else {
-          // No match - skip this record
-          return
+          return // No match - skip
         }
       } else {
         key = record.segment
@@ -1996,19 +2046,21 @@ export function prepareIntelligentMultiLevelData(
       const isExplicitlySelectedLevel1 = !isRegionalWithSelection && hasExplicitLevel1Selection && selectedLevel1Segments.includes(key)
 
       if (isExplicitlySelectedLevel1) {
-        // User explicitly selected this Level 1 segment
-        // Find the aggregated record that matches this segment name
+        // Geography mode with selected Level 1 segment - show parent total per geography
+        // Sum all child records to get the total for this segment
         const aggregatedRecord = groupRecords.find(r => r.is_aggregated && r.segment === key)
-
         if (aggregatedRecord) {
-          // Use the aggregated record's value
           dataPoint[key] = aggregatedRecord.time_series[year] || 0
         } else {
-          // No aggregated record found - sum all child records
           dataPoint[key] = groupRecords.reduce((sum, r) =>
             sum + (r.time_series[year] || 0), 0
           )
         }
+      } else if (viewMode === 'geography-mode' && hasExplicitLevel1Selection) {
+        // Geography mode with parent segments selected - sum all sub-segments per geography
+        dataPoint[key] = groupRecords.reduce((sum, r) =>
+          sum + (r.time_series[year] || 0), 0
+        )
       } else if (isRegionalWithSelection) {
         // SPECIAL CASE: For regional segment types with regions selected,
         // we need to SUM ALL records for this geography (e.g., sum all countries in North America)

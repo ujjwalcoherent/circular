@@ -52,8 +52,22 @@ export function GroupedBarChart({ title, height = 400 }: GroupedBarChartProps) {
       // User selected segments - show individual records (children of selected parents)
       effectiveAggregationLevel = null
     } else if (effectiveAggregationLevel === null) {
-      // No segments selected - use Level 2 to show parent segments aggregated
-      effectiveAggregationLevel = 2
+      // No segments selected - find the shallowest level with data for this segment type
+      const level2Count = dataset.filter(r =>
+        r.aggregation_level === 2 && r.segment_type === filters.segmentType
+      ).length
+      if (level2Count > 0) {
+        effectiveAggregationLevel = 2
+      } else {
+        // Find minimum aggregation level for this segment type
+        let minLevel = Infinity
+        for (const r of dataset) {
+          if (r.segment_type === filters.segmentType && r.aggregation_level != null && r.aggregation_level < minLevel) {
+            minLevel = r.aggregation_level
+          }
+        }
+        effectiveAggregationLevel = minLevel === Infinity ? 2 : minLevel
+      }
     }
 
     console.log('📊 Chart Data Debug:', {

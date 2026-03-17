@@ -43,8 +43,16 @@ export function MultiLineChart({ title, height = 400 }: MultiLineChartProps) {
       const hasSegmentsForCurrentType = segmentsFromSameType.length > 0
 
       if (!hasSegmentsForCurrentType) {
-        // No segments selected - use Level 2 to show parent segments aggregated
-        effectiveAggregationLevel = 2
+        // No segments selected - find the shallowest level with data for this segment type
+        let hasLevel2 = false
+        let minLevel = Infinity
+        for (const r of dataset) {
+          if (r.segment_type === filters.segmentType && r.aggregation_level != null) {
+            if (r.aggregation_level === 2) { hasLevel2 = true; break }
+            if (r.aggregation_level < minLevel) minLevel = r.aggregation_level
+          }
+        }
+        effectiveAggregationLevel = hasLevel2 ? 2 : (minLevel === Infinity ? 2 : minLevel)
       }
     }
 

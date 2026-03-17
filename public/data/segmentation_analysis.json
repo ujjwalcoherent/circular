@@ -1,28 +1,126 @@
 {
   "Global": {
-    "By Type": {
-      "Sub-Normothermic Perfusion (20–34°C)": {},
-      "Warm or Normothermic Perfusion (35–37°C)": {}
+    "By Circular Strategy Type": {
+      "Reduce (Resource Efficiency & Optimization)": {
+        "Energy Efficiency Solutions": {},
+        "Water Efficiency Solutions": {},
+        "Material Optimization": {},
+        "Waste Minimization": {}
+      },
+      "Reuse": {
+        "Refillable Systems": {},
+        "Resale / Recommerce Platforms": {},
+        "Leasing & Subscription Models": {},
+        "Product-as-a-Service (PaaS)": {}
+      },
+      "Repair & Refurbishment": {
+        "Repair Services": {},
+        "Refurbishment": {},
+        "Remanufacturing": {},
+        "Spare Parts Recovery": {}
+      },
+      "Recycling": {
+        "Mechanical Recycling": {},
+        "Chemical Recycling": {},
+        "Plastic Recycling": {},
+        "Metal Recycling": {},
+        "Paper Recycling": {},
+        "E-waste Recycling": {},
+        "Textile Recycling": {},
+        "Construction & Demolition Recycling": {}
+      },
+      "Recovery": {
+        "Waste-to-Energy": {},
+        "Biomass Energy Recovery": {},
+        "Industrial Heat Recovery": {},
+        "Resource Recovery from Residual Waste": {}
+      }
     },
-    "By Organ Type": {
-      "Liver": {},
-      "Heart": {},
-      "Lung": {},
-      "Kidney": {},
-      "Others (Pancreas, Small bowel / Intestine, Composite Tissues / Limb Perfusion (emerging use cases))": {}
+    "By Material Type": {
+      "Plastics": {
+        "Plastics": {}
+      },
+      "Metals": {
+        "Metals": {}
+      },
+      "Paper & Cardboard": {
+        "Paper & Cardboard": {}
+      },
+      "Glass": {
+        "Glass": {}
+      },
+      "Textiles": {
+        "Textiles": {}
+      },
+      "Organic Waste": {
+        "Organic Waste": {}
+      },
+      "Electronic Waste": {
+        "Electronic Waste": {}
+      },
+      "Construction Materials": {
+        "Construction Materials": {}
+      }
     },
-    "Application / Use Case": {
-      "Organ Preservation": {},
-      "Viability Assessment": {},
-      "Physiologic Transport": {},
-      "Reconditioning Marginal Organs": {},
-      "Others (Research Use / Protocol development)": {}
+    "By Business Model": {
+      "Product Life Extension Model": {
+        "Product Life Extension Model": {}
+      },
+      "Sharing Economy Model": {
+        "Sharing Economy Model": {}
+      },
+      "Product-as-a-Service Model": {
+        "Product-as-a-Service Model": {}
+      },
+      "Resource Recovery Model": {
+        "Resource Recovery Model": {}
+      },
+      "Circular Supply Chain Model": {
+        "Circular Supply Chain Model": {}
+      },
+      "Industrial Symbiosis Model": {
+        "Industrial Symbiosis Model": {}
+      }
     },
-    "By End User": {
-      "Hospitals & Clinics": {},
-      "Specialty Clinic/Centers": {},
-      "Transplant Centers": {},
-      "Others (Research Institutes/Centers, Organ Procurement Organizations, etc.)": {}
+    "By Deployment Model": {
+      "In-house Systems": {
+        "In-house Systems": {}
+      },
+      "Outsourced Circular Services": {
+        "Outsourced Circular Services": {}
+      },
+      "Public-Private Partnerships (PPP)": {
+        "Public-Private Partnerships (PPP)": {}
+      }
+    },
+    "By Industry Vertical": {
+      "Automotive": {
+        "Automotive": {}
+      },
+      "Electronics & Electrical": {
+        "Electronics & Electrical": {}
+      },
+      "Construction & Infrastructure": {
+        "Construction & Infrastructure": {}
+      },
+      "Packaging": {
+        "Packaging": {}
+      },
+      "Textiles & Apparel": {
+        "Textiles & Apparel": {}
+      },
+      "Food & Beverage": {
+        "Food & Beverage": {}
+      },
+      "Healthcare": {
+        "Healthcare": {}
+      },
+      "Chemicals": {
+        "Chemicals": {}
+      },
+      "Others (Agriculture, etc.)": {
+        "Others (Agriculture, etc.)": {}
+      }
     },
     "By Region": {
       "North America": {
@@ -53,10 +151,15 @@
         "Mexico": {},
         "Rest of Latin America": {}
       },
-      "Middle East & Africa": {
+      "Middle East": {
         "GCC": {},
-        "South Africa": {},
-        "Rest of Middle East & Africa": {}
+        "Israel": {},
+        "Rest of Middle East": {}
+      },
+      "Africa": {
+        "North Africa": {},
+        "Central Africa": {},
+        "South Africa": {}
       }
     }
   }
