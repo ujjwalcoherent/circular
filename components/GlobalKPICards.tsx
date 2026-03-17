@@ -148,12 +148,14 @@ export function GlobalKPICards() {
 
     // Get market name from metadata, fallback to "Global Market"
     const marketName = data.metadata.market_name || 'Global Market'
+    // Strip "Global " prefix for use when a specific geography is selected
+    const localMarketName = marketName.replace(/^Global\s+/, '')
 
     const geographyLabel = actualSelectedGeographies.length === 0
       ? marketName
       : actualSelectedGeographies.length === 1
-      ? (actualSelectedGeographies[0] === 'Global' ? marketName : `${actualSelectedGeographies[0]} ${marketName}`)
-      : `${actualSelectedGeographies.length} Geographies ${marketName}`
+      ? (actualSelectedGeographies[0] === 'Global' ? marketName : `${actualSelectedGeographies[0]} ${localMarketName}`)
+      : `${actualSelectedGeographies.length} Geographies ${localMarketName}`
     const segmentTypeLabel = targetSegmentType || 'All Segments'
 
     return {
